@@ -10,6 +10,10 @@ TRIES = 16
 ROUNDS = 4
 KEEP = 4
 MAX_RUNS = 800
+REFINE_DRILLS = 3
+REFINE_ROUNDS = 3
+REFINE_SHARE = 0.5
+SMOOTH_FRAMES = 3
 
 
 def spread(knots, first, last, frames):
@@ -75,3 +79,38 @@ def practise(robot, motion, seed=0):
             rewind = REWIND_FRAMES[rewind]
     robot.vary(None)
     return learned
+
+
+def smooth(values):
+    reach = np.arange(-4 * SMOOTH_FRAMES, 4 * SMOOTH_FRAMES + 1)
+    weights = np.exp(-0.5 * (reach / SMOOTH_FRAMES) ** 2)
+    padded = np.pad(values, ((len(reach) // 2,) * 2, (0, 0)), mode="symmetric")
+    return np.apply_along_axis(np.convolve, 0, padded, weights / weights.sum(), "valid")
+
+
+def body_gap(robot, motion, run):
+    wanted = motion.poses[:len(run.poses)]
+    return np.linalg.norm(robot.shape(run.poses) - robot.shape(wanted), axis=-1).mean()
+
+
+def refine(robot, motion, change=None, seed=1):
+    chance = np.random.default_rng(seed)
+    joints = motion.poses[:, 7:]
+    drills = [None, *chance.integers(1 << 30, size=REFINE_DRILLS)]
+    change = np.zeros_like(joints) if change is None else change
+    best, best_score = change, (-1, 0.0)
+    for _ in range(REFINE_ROUNDS + 1):
+        runs = []
+        for conditions in drills:
+            robot.vary(conditions)
+            runs.append(robot.follow(motion, change=change))
+        stood = sum(run.stood for run in runs)
+        score = stood, -np.mean([body_gap(robot, motion, run) for run in runs])
+        if score > best_score:
+            best, best_score = change, score
+        if stood < len(drills):
+            break
+        missed = joints - np.mean([run.poses[:, 7:] for run in runs], axis=0)
+        change = np.clip(joints + change + REFINE_SHARE * smooth(missed), *robot.limits) - joints
+    robot.vary(None)
+    return best

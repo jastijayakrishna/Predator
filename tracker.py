@@ -127,6 +127,20 @@ class Tracker:
         half = np.where(capsule, model.geom_size[self.solid, 1], 0) * np.abs(data.geom_xmat[self.solid, 8])
         return (data.geom_xpos[self.solid, 2] - model.geom_size[self.solid, 0] - half).min()
 
+    def shape(self, poses):
+        model, data = self.model, self.data
+        bodies = np.empty((len(poses), model.nbody - 1, 3))
+        for frame, pose in enumerate(poses):
+            data.qpos[:] = pose
+            data.qpos[:2] = 0
+            mujoco.mj_kinematics(model, data)
+            w, x, y, z = pose[3:7]
+            heading = np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+            cos, sin = np.cos(heading), np.sin(heading)
+            bodies[frame] = data.xpos[1:]
+            bodies[frame, :, :2] = (bodies[frame, :, :2] - bodies[frame, 0, :2]) @ [[cos, -sin], [sin, cos]]
+        return bodies
+
     def begin(self, motion):
         model, data, first = self.model, self.data, motion.poses[0]
         mujoco.mj_resetData(model, data)
