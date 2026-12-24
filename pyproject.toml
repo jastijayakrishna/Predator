@@ -2,7 +2,7 @@
 name = "predator"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
-dependencies = ["mujoco", "numpy", "robot-descriptions"]
+dependencies = ["mujoco", "numpy", "onnxruntime", "robot-descriptions"]
 
 [dependency-groups]
 dev = ["pytest"]
