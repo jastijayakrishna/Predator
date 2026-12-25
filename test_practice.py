@@ -106,8 +106,9 @@ def test_refining_copies_more_closely_in_unseen_conditions(robot, recording):
     assert after < 0.9 * before
 
 
-def test_missing_data_is_refused(robot, recording):
+@pytest.mark.parametrize("columns, value", [(12, np.nan), (slice(3, 7), 0)])
+def test_missing_data_is_refused(robot, recording, columns, value):
     part = recording[:61].copy()
-    part[30, 12] = np.nan
+    part[30, columns] = value
     with pytest.raises(ValueError):
         robot.motion(30, part[:, :3], part[:, [6, 3, 4, 5]], part[:, 7:])

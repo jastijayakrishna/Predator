@@ -87,10 +87,11 @@ class Tracker:
 
     def motion(self, fps, position, rotation_wxyz, joints):
         source = np.hstack([position, rotation_wxyz, joints]).astype(float)
-        if not np.isfinite(source).all():
-            raise ValueError("motion contains missing or infinite values")
         turn = source[:, 3:7]
-        turn /= np.linalg.norm(turn, axis=1, keepdims=True)
+        length = np.linalg.norm(turn, axis=1, keepdims=True)
+        if not np.isfinite(source).all() or not length.all():
+            raise ValueError("motion contains missing, infinite or zero-length values")
+        turn /= length
         turn *= np.cumprod(np.r_[1, np.where((turn[1:] * turn[:-1]).sum(1) < 0, -1, 1)])[:, None]
         source = np.hstack([source, np.gradient(source[:, 7:], 1 / fps, axis=0)])
         time = np.arange(int((len(source) - 1) / fps * HZ + 1e-6) + 1) * fps / HZ
