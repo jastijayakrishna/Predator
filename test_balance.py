@@ -3,7 +3,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pytest
 
-from balance import JOINTS, KNOTS, Robot, rescue
+from balance import JOINTS, Robot, rescue
 
 SECONDS = 4.0
 FRAMES = 41
@@ -11,6 +11,8 @@ CAMERA = np.array([3.0, 0.0, 1.0])
 FOCAL_PX = 600.0
 PIXEL_NOISE = 4.0
 BLIND_ERROR_RAD = 0.12
+ERROR_CHANGES = [1, 3, 6, 9]
+WORKERS = 3
 SEEN = [
     f"{side}_{part}"
     for side in ("left", "right")
@@ -69,7 +71,7 @@ def unseen(robot, pose):
 
 def misread(robot, motion, seed):
     rng = np.random.default_rng(seed)
-    knots = np.linspace(0, FRAMES - 1, KNOTS).round().astype(int)
+    knots = np.linspace(0, FRAMES - 1, ERROR_CHANGES[seed % len(ERROR_CHANGES)]).round().astype(int)
     error = [1.5 * unseen(robot, motion[k]) @ rng.standard_normal(len(JOINTS)) for k in knots]
     wrong = motion.copy()
     for j, joint in enumerate(robot.joints):
@@ -104,7 +106,7 @@ def trial(seed):
 
 
 def run(seeds):
-    with ProcessPoolExecutor(12) as pool:
+    with ProcessPoolExecutor(WORKERS) as pool:
         return list(pool.map(trial, seeds))
 
 

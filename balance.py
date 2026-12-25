@@ -12,7 +12,6 @@ JOINTS = [
         "shoulder_pitch", "shoulder_roll", "elbow",
     )
 ] + ["waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint"]
-KNOTS = 4
 VIDEO_TOLERANCE_RAD = 0.12
 TOLERANCE = np.array([0.01, 0.01, 0.005, 0.005, 0.005, 0.04, 0.04, 0.04])
 SETTLE_SECONDS = 1.0
@@ -74,37 +73,24 @@ class Robot:
 
 
 def correct(robot, motion):
-    size = KNOTS * len(JOINTS)
-    where = np.linspace(0, KNOTS - 1, len(motion))
-    blend = np.array([np.interp(where, np.arange(KNOTS), row) for row in np.eye(KNOTS)]).T
-    frames = np.linspace(0, len(motion) - 1, 11).round().astype(int)
-    change = np.zeros(size)
-    goal = np.mean([robot.balance_and_stance(motion[f]) for f in frames], axis=0)
+    goal = np.mean([robot.balance_and_stance(pose) for pose in motion], axis=0)
     goal[[0, 1, 6, 7]] = 0
     goal[4] = robot.planted[2]
-
-    def apply():
-        fixed = motion.copy()
-        fixed[:, robot.joints] += blend @ change.reshape(KNOTS, -1)
-        fixed[:, robot.joints] = np.clip(fixed[:, robot.joints], *robot.limits)
-        return fixed
-
-    for _ in range(4):
-        fixed = apply()
-        hessian = np.eye(size) / VIDEO_TOLERANCE_RAD**2
-        gradient = change / VIDEO_TOLERANCE_RAD**2
-        for f in frames:
-            now = robot.balance_and_stance(fixed[f])
+    trust = 1 / VIDEO_TOLERANCE_RAD**2
+    fixed = motion.copy()
+    for pose, seen in zip(fixed, motion[:, robot.joints]):
+        for _ in range(4):
+            now = robot.balance_and_stance(pose)
             slope = np.empty((len(now), len(JOINTS)))
             for j, joint in enumerate(robot.joints):
-                nudged = fixed[f].copy()
+                nudged = pose.copy()
                 nudged[joint] += 1e-4
                 slope[:, j] = (robot.balance_and_stance(nudged) - now) / 1e-4
-            slope = np.kron(blend[f], slope / TOLERANCE[:, None])
-            hessian += slope.T @ slope
-            gradient += slope.T @ ((now - goal) / TOLERANCE)
-        change = change - np.linalg.solve(hessian, gradient)
-    return apply()
+            slope /= TOLERANCE[:, None]
+            hessian = slope.T @ slope + trust * np.eye(len(JOINTS))
+            gradient = slope.T @ ((now - goal) / TOLERANCE) + trust * (pose[robot.joints] - seen)
+            pose[robot.joints] = np.clip(pose[robot.joints] - np.linalg.solve(hessian, gradient), *robot.limits)
+    return fixed
 
 
 def rescue(robot, motion, seconds):
